@@ -111,7 +111,7 @@ type ConfigPipeline struct {
 }
 
 // ConfigSource matches an EvmLogSource within its pipeline: for CONTRACT/FACTORY
-// by Address, for TOPIC by Topic0, for FULL by (pipeline, type). Pipeline / Abi /
+// by Address, for TOPIC by Topic0 and TopicFilters, for FULL by (pipeline, type). Pipeline / Abi /
 // FactoryChildAbi reference resources by name; Blockchain defaults to the
 // pipeline's blockchain when empty.
 type ConfigSource struct {

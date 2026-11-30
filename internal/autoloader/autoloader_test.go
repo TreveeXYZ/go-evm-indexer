@@ -202,3 +202,34 @@ func TestLoadMissingReferenceIsSkipped(t *testing.T) {
 		t.Errorf("pipeline with missing store ref should not be created, got %d", count)
 	}
 }
+
+// Two TOPIC sources may share an event signature when their filters differ
+// (transfers from an address, transfers to it); each is created once.
+func TestLoadTopicSourcesAreKeyedByTheirFilters(t *testing.T) {
+	db := newDBForTest(t)
+	instance := evmi_database.EvmiInstance{InstanceId: "inst"}
+	db.Conn.Create(&instance)
+
+	const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+	const router = "0x0000000000000000000000000c431a85fdfedccf63692d47f34cce4db17566aa"
+	cfg := fullConfig()
+	cfg.Sources = []types.ConfigSource{
+		{Pipeline: "erc20-pipe", Abi: "ERC20", Type: "TOPIC", Enabled: true, Topic0: transfer, TopicFilters: []string{router}},
+		{Pipeline: "erc20-pipe", Abi: "ERC20", Type: "TOPIC", Enabled: true, Topic0: transfer, TopicFilters: []string{"", router}},
+		// The same request as the first, spelled with a trailing wildcard and another case.
+		{Pipeline: "erc20-pipe", Abi: "ERC20", Type: "TOPIC", Enabled: true, Topic0: transfer, TopicFilters: []string{"0x0000000000000000000000000C431A85FDFEDCCF63692D47F34CCE4DB17566AA", ""}},
+		{Pipeline: "erc20-pipe", Abi: "ERC20", Type: "TOPIC", Enabled: true, Topic0: transfer},
+	}
+
+	Load(db, instance.ID, cfg, zerolog.Nop())
+	Load(db, instance.ID, cfg, zerolog.Nop())
+
+	var sources []evmi_database.EvmLogSource
+	db.Conn.Order("id").Find(&sources)
+	if len(sources) != 3 {
+		t.Fatalf("expected 3 topic sources (from, to, unfiltered), got %d", len(sources))
+	}
+	if len(sources[0].TopicFilters) != 1 || len(sources[1].TopicFilters) != 2 || len(sources[2].TopicFilters) != 0 {
+		t.Errorf("filters not kept as declared: %v / %v / %v", sources[0].TopicFilters, sources[1].TopicFilters, sources[2].TopicFilters)
+	}
+}

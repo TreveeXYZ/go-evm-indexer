@@ -207,12 +207,28 @@ func ensureSource(db *evmi_database.EvmiDatabase, instanceID uint, cfg types.Con
 	case string(evmi_database.TopicLogSourceType):
 		query = query.Where("topic0 = ?", cfg.Topic0)
 	}
-	var count int64
-	if err := query.Count(&count).Error; err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
+	if sourceType == string(evmi_database.TopicLogSourceType) {
+		// Two TOPIC sources may watch the same event with different filters (transfers
+		// FROM an address and transfers TO it are two requests), so the filters are part
+		// of the key. Compared here rather than in SQL: the column is a text[] whose
+		// spelling differs between the supported databases.
+		var existing []evmi_database.EvmLogSource
+		if err := query.Find(&existing).Error; err != nil {
+			return err
+		}
+		for _, row := range existing {
+			if sameTopicFilters([]string(row.TopicFilters), cfg.TopicFilters) {
+				return nil
+			}
+		}
+	} else {
+		var count int64
+		if err := query.Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return nil
+		}
 	}
 
 	row := evmi_database.EvmLogSource{
@@ -247,6 +263,28 @@ func ensureSource(db *evmi_database.EvmiDatabase, instanceID uint, cfg types.Con
 
 	logger.Info().Str("pipeline", cfg.Pipeline).Str("type", sourceType).Msg("autoloaded source")
 	return nil
+}
+
+// sameTopicFilters reports whether two positional topic filters select the same
+// logs: same value at every position, compared without case, a missing trailing
+// position being the wildcard an empty one is.
+func sameTopicFilters(a, b []string) bool {
+	n := len(a)
+	if len(b) > n {
+		n = len(b)
+	}
+	at := func(s []string, i int) string {
+		if i < len(s) {
+			return strings.ToLower(strings.TrimSpace(s[i]))
+		}
+		return ""
+	}
+	for i := 0; i < n; i++ {
+		if at(a, i) != at(b, i) {
+			return false
+		}
+	}
+	return true
 }
 
 // createFactoryRules recursively creates EvmFactoryRule rows for a source's
